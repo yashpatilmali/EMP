@@ -6,6 +6,7 @@
 // print setting and printer setup of the sample is kept untouched.
 
 import { DOMParser, XMLSerializer } from "@xmldom/xmldom";
+import { brandFormC, brandProperties } from "./brand.js";
 import { clock, dateDash, openTemplate, readXml, toBuffer, writeXml } from "./xml.js";
 
 const S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
@@ -279,19 +280,17 @@ function fillAnswerBooks(sheet, ctx, room, form) {
 
 export async function buildFormC(ctx) {
   const zip = await openTemplate("form_c.xlsx");
+  await brandProperties(zip, ctx.brand);
   const workbook = await readXml(zip, "xl/workbook.xml");
   const wbRels = await readXml(zip, "xl/_rels/workbook.xml.rels");
   const types = await readXml(zip, "[Content_Types].xml");
   const app = await readXml(zip, "docProps/app.xml");
   const sstDoc = await readXml(zip, "xl/sharedStrings.xml");
   for (const t of elems(sstDoc, "t")) {
-    for (const [wrong, right] of NAME_FIXES) {
-      if (t.textContent.includes(wrong)) {
-        const text = t.textContent.replaceAll(wrong, right);
-        while (t.firstChild) t.removeChild(t.firstChild);
-        t.appendChild(sstDoc.createTextNode(text));
-      }
-    }
+    const text = NAME_FIXES.reduce((s, [wrong, right]) => s.replaceAll(wrong, right), brandFormC(t.textContent, ctx.brand));
+    if (text === t.textContent) continue;
+    while (t.firstChild) t.removeChild(t.firstChild);
+    t.appendChild(sstDoc.createTextNode(text));
   }
   const strings = new Strings(sstDoc);
 

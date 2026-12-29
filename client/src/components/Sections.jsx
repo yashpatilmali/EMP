@@ -449,7 +449,8 @@ export function BundlesSection({ form, set, act, color }) {
           <p className="hint">
             The counts are taken from this exam day: each subject sends one bundle of the answer books of the students
             present (its absent students are those marked for the Daily Student Attendance Report). Change a count only
-            when the bundle was packed differently. The centre's own details come from Settings → General.
+            when the bundle was packed differently. The centre's own details come from Settings → College and
+            Signatories &amp; dispatch.
           </p>
         </div>
       </div>

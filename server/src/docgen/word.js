@@ -1,6 +1,7 @@
 // SP, CP, Daily Student Attendance Report and Duty Details .docx generation from the sample templates.
 
 import { SEAT_COLUMNS, examLabel, examLines, firstSeats, subjectKey } from "../../../shared/planner.js";
+import { brandHeading, brandProperties } from "./brand.js";
 import {
   GREY_SHADING, NO_SHADING, W, all, breakPageBefore, cellWidth, cells, clock, dateDash, dateSlash, kids, mergeStates,
   openTemplate, paragraphText, readXml, regrid, replaceInCell, replaceRows, replaceText, rows, setCell, setCellWidth,
@@ -9,8 +10,9 @@ import {
 
 const DOC = "word/document.xml";
 
-async function load(name) {
+async function load(name, brand) {
   const zip = await openTemplate(name);
+  await brandProperties(zip, brand);
   const doc = await readXml(zip, DOC);
   const body = doc.getElementsByTagNameNS(W, "body")[0];
   return { zip, doc, body, tbl: kids(body, "tbl")[0] };
@@ -91,6 +93,7 @@ function examSummary(groups) {
 function fillSpTable(tbl, ctx, room) {
   const rs = rows(tbl);
   session(cells(rs[2])[0], ctx);
+  brandHeading(rs.slice(0, 3), ctx.brand);
 
   const head = cells(rs[3]);
   setCell(head[0], `DATE: ${dateDash(ctx.date)}`);
@@ -164,7 +167,7 @@ function seatRow(protoRow, cols) {
 }
 
 export async function buildSp(ctx) {
-  const t = await load("sp.docx");
+  const t = await load("sp.docx", ctx.brand);
   const leadP = t.tbl.previousSibling;
   let anchor = t.tbl;
   const insertAfter = (node) => {
@@ -189,10 +192,11 @@ export async function buildSp(ctx) {
 // ------------------------------------------------------------------ CP
 
 export async function buildCp(ctx) {
-  const t = await load("cp.docx");
+  const t = await load("cp.docx", ctx.brand);
   const rs = rows(t.tbl);
 
   session(cells(rs[0])[0], ctx);
+  brandHeading(rs.slice(0, 1), ctx.brand);
   const head = cells(rs[1]);
   setCell(head[0], `DATE: ${dateDash(ctx.date)}`);
   setCell(head[1], `TIME: ${clock(ctx.start, { pad: true })} TO ${clock(ctx.end, { pad: true })}`);
@@ -232,12 +236,13 @@ function counts(g) {
 }
 
 export async function buildDailyReport(ctx) {
-  const t = await load("daily_report.docx");
+  const t = await load("daily_report.docx", ctx.brand);
   const rs = rows(t.tbl);
 
   // The sample is headed "DAILY EXAM REPORT"; the report is the daily student attendance report.
   for (const p of all(rs[0], "p")) replaceText(p, /DAILY EXAM REPORT/, "DAILY STUDENT ATTENDANCE REPORT");
   session(cells(rs[0])[0], ctx);
+  brandHeading(rs.slice(0, 1), ctx.brand);
   const head = cells(rs[1]);
   setCell(head[0], `Date : ${dateSlash(ctx.date)}`);
   setCell(head[1], `Time: ${clock(ctx.start)} – ${clock(ctx.end)}`);
@@ -271,10 +276,11 @@ export async function buildDailyReport(ctx) {
 // ------------------------------------------------------------------ Duty Details
 
 export async function buildDutyDetails(ctx) {
-  const t = await load("duty_details.docx");
+  const t = await load("duty_details.docx", ctx.brand);
   const rs = rows(t.tbl);
 
   session(cells(rs[2])[0], ctx);
+  brandHeading(rs.slice(0, 4), ctx.brand);
   const head = cells(rs[4]);
   setCell(head[0], `Date: ${dateSlash(ctx.date)}`);
   setCell(head[1], `Time: ${clock(ctx.start)} - ${clock(ctx.end)}`);

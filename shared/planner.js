@@ -161,6 +161,8 @@ export const DOCUMENT_NEEDS = {
   // lists every subject of the shift, the abstract slip is one page per bundle.
   answerbook: { bundles: true, absentees: true },
   abstract: { bundles: true, absentees: true },
+  // Bench slips, door notices and corridor posters, printed from the browser (see benchSlips).
+  prints: { rooms: true, seats: true },
 };
 const ALL_NEEDS = Object.assign({}, ...Object.values(DOCUMENT_NEEDS));
 
@@ -326,6 +328,7 @@ function placeRooms(data, groups, need, errors) {
     }
 
     let seats = null;
+    let seatGroups = null; // the exam group of each occupied seat, column by column
     if (need.seats) {
       const rawColumns = r.columns && r.columns.length ? r.columns : defaultColumns(alloc, layout);
       if (rawColumns.length !== layout.cols) {
@@ -352,6 +355,7 @@ function placeRooms(data, groups, need, errors) {
         while (list.length < layout.benches[c]) list.push(null);
         return list;
       });
+      seatGroups = columns.map((col) => groups.flatMap((g) => Array(col[g.index]).fill(g)));
     }
 
     rooms.push({
@@ -361,6 +365,7 @@ function placeRooms(data, groups, need, errors) {
       groups: roomGroups,
       count: sum(alloc),
       seats,
+      seatGroups,
       invigilators: (r.invigilators || [])
         .filter((inv) => str(inv.name))
         .map((inv) => ({ name: str(inv.name), inLieu: str(inv.inLieu), remarks: str(inv.remarks) })),
@@ -442,5 +447,35 @@ export function checkDocuments(data) {
     } catch (err) {
       return [kind, err instanceof PlanError ? err.errors : [err.message]];
     }
+  }));
+}
+
+// ------------------------------------------------------------------ slips and posters
+
+/**
+ * The bench slips of each room, one for every student in seat order: [{ room, slips: [{ seat, column,
+ * roll, group }] }]. `ctx` is that of "prints"; the seats are the ones of the seating plan (SP).
+ */
+export function benchSlips(ctx) {
+  return ctx.rooms.map((room) => {
+    const first = firstSeats(room.benches);
+    const slips = room.seatGroups.flatMap((groups, c) => groups.map((group, r) => (
+      { seat: first[c] + r, column: c + 1, roll: room.seats[c][r], group })));
+    return { room, slips };
+  });
+}
+
+/**
+ * One corridor poster for each exam of the shift, in their order, with the rooms it is written in:
+ * [{ exam: "BE SEM-I", rooms: [{ name, groups: [{ group, rolls, rollRange }] }] }]. The branches and
+ * schemes of a semester share its poster, and each room lists the ones that sit there.
+ */
+export function directionPosters(ctx) {
+  const examOf = (g) => `${g.degree} SEM-${g.sem}`;
+  return [...new Set(ctx.groups.map(examOf))].map((exam) => ({
+    exam,
+    rooms: ctx.rooms
+      .map((room) => ({ name: room.name, groups: room.groups.filter((rg) => examOf(rg.group) === exam) }))
+      .filter((room) => room.groups.length),
   }));
 }

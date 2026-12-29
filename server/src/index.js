@@ -7,8 +7,10 @@ import multer from "multer";
 import JSZip from "jszip";
 
 import { ControlSheetError, ROLL_RE, SUBJECT_CODE_RE, parseAttendanceSheet, parseControlSheet } from "./extractor.js";
-import { AttendanceSheet, ControlSheet, Duty, ExamDay, Faculty, Room, Setting, Shift, Student, Subject, facultyKey, seed } from "./models.js";
+import { Asset, AttendanceSheet, ControlSheet, Duty, ExamDay, Faculty, Room, Setting, Shift, Student, Subject, facultyKey, seed } from "./models.js";
+import { missingDetails } from "../../shared/college.js";
 import { PlanError, buildContext } from "../../shared/planner.js";
+import { brandOf, withBrand } from "./docgen/brand.js";
 import { buildFormC } from "./docgen/formc.js";
 import { buildCp, buildDailyReport, buildDutyDetails, buildSp } from "./docgen/word.js";
 import { buildDutyLetters, buildDutySignSheets } from "./docgen/duty.js";
@@ -16,7 +18,7 @@ import { buildAbstractSlips, buildAnswerbookDetails } from "./docgen/answerbook.
 import { dateDash } from "./docgen/xml.js";
 
 const PORT = Number(process.env.PORT || 4000);
-const MONGODB_URI = process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/exam_portal";
+const MONGODB_URI = process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/EMP";
 const CLIENT_DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "client", "dist");
 
 const app = express();
@@ -26,7 +28,11 @@ const upload = multer({
   limits: { fileSize: 20 * 1024 * 1024, files: 20 },
 });
 
+const LOGO_BYTES = 1024 * 1024;
+const logoUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: LOGO_BYTES, files: 1 } });
+
 const asyncRoute = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+const text = (v) => String(v ?? "").trim();
 
 // ------------------------------------------------------------------ documents
 
@@ -92,11 +98,55 @@ app.get("/api/settings", asyncRoute(async (req, res) => {
   ).lean());
 }));
 
+const updateSettings = (update) => Setting.findOneAndUpdate({ key: "main" }, update, { returnDocument: "after", runValidators: true }).lean();
+
+/** The college's details in the headings, which take the place of the samples' own text. */
+const COLLEGE_FIELDS = ["college", "shortName", "place", "centre", "headUniversity", "headCollege"];
+const SETTING_FIELDS = [...COLLEGE_FIELDS, "controlRoom", "centreName", "chief", "officer", "collectionCentre", "letter"];
+
+/** Only the fields sent are changed: the wizard's steps and the tabs of the Settings page each save their own. */
 app.put("/api/settings", asyncRoute(async (req, res) => {
-  const { chief, officer, collectionCentre, centre, centreName, letter } = req.body;
-  res.json(await Setting.findOneAndUpdate(
-    { key: "main" }, { chief, officer, collectionCentre, centre, centreName, letter }, { new: true, runValidators: true },
-  ).lean());
+  const fields = Object.fromEntries(SETTING_FIELDS.filter((key) => key in req.body).map((key) => [key, text(req.body[key])]));
+  const saved = await Setting.findOne({ key: "main" }).lean();
+  // After the setup a detail can be changed but not emptied: the papers would print the sample's text in its place.
+  const entered = [...COLLEGE_FIELDS, "centreName"].filter((key) => key in fields && text(saved?.[key]));
+  const errors = saved?.setupDone ? missingDetails(fields, entered) : [];
+  if (errors.length) throw new PlanError(errors);
+  // The first centre's papers keep the samples' own text until a detail that replaces it is changed.
+  const changed = (key) => key in fields && fields[key] !== text(saved[key]);
+  if (saved?.sampleHeadings && [...COLLEGE_FIELDS, "controlRoom"].some(changed)) fields.sampleHeadings = false;
+  res.json(await updateSettings(fields));
+}));
+
+/** End of the setup wizard: everything the documents need is there. */
+app.post("/api/setup/finish", asyncRoute(async (req, res) => {
+  const errors = missingDetails(await Setting.findOne({ key: "main" }).lean());
+  if (errors.length) throw new PlanError(errors);
+  res.json(await updateSettings({ setupDone: true }));
+}));
+
+// The logo is shown in the portal and on the slips, notices and posters. It is recognised by its first bytes,
+// and only these two kinds are taken: other pictures may not print, and an SVG file can carry scripts.
+const PICTURES = [["image/png", "89504e470d0a1a0a"], ["image/jpeg", "ffd8ff"]];
+const pictureType = (data) => PICTURES.find(([, start]) => data.toString("hex", 0, start.length / 2) === start)?.[0];
+
+app.get("/api/branding/logo", asyncRoute(async (req, res) => {
+  const logo = await Asset.findOne({ key: "logo" });
+  if (!logo) return res.status(404).json({ errors: ["No logo has been uploaded"] });
+  res.set({ "Content-Type": logo.type, "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff" });
+  res.send(logo.data);
+}));
+
+app.put("/api/branding/logo", logoUpload.single("logo"), asyncRoute(async (req, res) => {
+  const type = req.file && pictureType(req.file.buffer);
+  if (!type) throw new PlanError(["Choose a PNG or JPG picture for the logo"]);
+  await Asset.updateOne({ key: "logo" }, { type, data: req.file.buffer }, { upsert: true });
+  res.json(await updateSettings({ logoAt: new Date() }));
+}));
+
+app.delete("/api/branding/logo", asyncRoute(async (req, res) => {
+  await Asset.deleteOne({ key: "logo" });
+  res.json(await updateSettings({ $unset: { logoAt: "" } }));
 }));
 
 app.get("/api/subjects", asyncRoute(async (req, res) => {
@@ -137,6 +187,18 @@ for (const [method, route] of [["post", "/api/faculty"], ["put", "/api/faculty/:
     next();
   }));
 }
+/** A pasted list of invigilators: [{ name, department }]. Those already in the list are left as they are. */
+app.post("/api/faculty/bulk", asyncRoute(async (req, res) => {
+  const listed = new Set((await Faculty.find({}, { name: 1 }).lean()).map((f) => facultyKey(f.name)));
+  const people = (Array.isArray(req.body.people) ? req.body.people : [])
+    .map((p) => ({ name: text(p?.name), department: text(p?.department) })).filter((p) => p.name);
+  const added = people.filter(({ name }) => {
+    const key = facultyKey(name);
+    return !listed.has(key) && listed.add(key);
+  });
+  if (added.length) await Faculty.insertMany(added);
+  res.status(201).json({ added: added.length, skipped: people.length - added.length });
+}));
 crud("/api/faculty", Faculty, ["name", "department"], { name: 1 });
 crud("/api/shifts", Shift, ["name", "start", "end"], { start: 1 });
 
@@ -332,11 +394,18 @@ async function sendDocuments(res, ctx, kind) {
 
 const validKind = (kind) => kind === "all" || kind in DOCUMENTS;
 
+/** The settings the documents are printed with; none is printed before the college has entered its details. */
+async function collegeSettings() {
+  const settings = await Setting.findOne({ key: "main" }).lean();
+  if (!settings?.setupDone) throw new PlanError(["Finish the college setup first: its name and centre code are printed on every document"]);
+  return settings;
+}
+
 /** Generate one document (or "all" as a zip) from the form; the exam day is saved too. */
 app.post("/api/documents/:kind", asyncRoute(async (req, res) => {
   const { kind } = req.params;
   if (!validKind(kind)) return res.status(404).json({ errors: ["Unknown document"] });
-  const ctx = buildContext(req.body, kind); // throws PlanError -> 400
+  const ctx = withBrand(buildContext(req.body, kind), await collegeSettings()); // throws PlanError -> 400
   const day = await saveDraft(req.body);
   await rememberMasters(ctx);
   res.set("X-Exam-Day-Id", String(day._id));
@@ -349,7 +418,7 @@ app.get("/api/exam-days/:id/download{/:kind}", asyncRoute(async (req, res) => {
   if (!validKind(kind)) return res.status(404).json({ errors: ["Unknown document"] });
   const day = await ExamDay.findById(req.params.id).lean();
   if (!day) return res.status(404).json({ errors: ["Exam day not found"] });
-  await sendDocuments(res, buildContext(plannerInput(day), kind), kind);
+  await sendDocuments(res, withBrand(buildContext(plannerInput(day), kind), await collegeSettings()), kind);
 }));
 
 // ------------------------------------------------------------------ invigilator duties
@@ -358,7 +427,6 @@ const DUTY_DOCUMENTS = {
   letters: { title: "Invigilator Duty Letters", build: buildDutyLetters },
   sign: { title: "Invigilator Duty Sign", build: buildDutySignSheets },
 };
-const text = (v) => String(v ?? "").trim();
 const withoutTitle = (name) => name.replace(/^(dr|prof|mr|mrs|ms|miss|shri|smt|kum)\.?\s+/i, "");
 
 app.get("/api/duties", asyncRoute(async (req, res) => {
@@ -413,9 +481,9 @@ app.post("/api/duty-documents/:kind", asyncRoute(async (req, res) => {
   const [duties, shifts, settings] = await Promise.all([
     Duty.find({ _id: { $in: req.body.ids || [] } }).lean(),
     Shift.find().sort({ start: 1 }).lean(),
-    Setting.findOne({ key: "main" }).lean(),
+    collegeSettings(),
   ]);
-  const ctx = { session: text(req.body.session), year: text(req.body.year), officer: text(settings?.officer) };
+  const ctx = { session: text(req.body.session), year: text(req.body.year), officer: text(settings.officer), brand: brandOf(settings) };
   const errors = [];
   if (!duties.length) errors.push("There are no duties in the list to print");
   if (!ctx.session || !ctx.year) errors.push("Enter the examination session and year");

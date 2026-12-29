@@ -1,11 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { roomLayout } from "@shared/planner.js";
 import { api, errorList } from "../api.js";
+import { useBrand } from "../brand.jsx";
 import { byDay, clock, dayLabel, dayOf } from "../lib/form.js";
+import { CentreFields, CollegeFields, LogoField, detail } from "../components/CollegeForm.jsx";
+import { StaffPaste, parseStaff } from "../components/StaffPaste.jsx";
 import { Card, DepartmentSelect, Dropzone, Errors, Field, PageHeader, Tabs } from "../components/ui.jsx";
 import { SearchIcon } from "../components/icons.jsx";
 import { BenchesEditor, RoomDiagram } from "../components/RoomLayout.jsx";
+
+/** What the College tab saves. */
+const COLLEGE_DETAILS = ["college", "shortName", "place", "centre", "controlRoom", "headUniversity", "headCollege", "centreName"];
 
 const SECTIONS = [
   { id: "subjects", label: "Subjects" },
@@ -13,6 +19,7 @@ const SECTIONS = [
   { id: "shifts", label: "Shifts" },
   { id: "staff", label: "Invigilators" },
   { id: "attendance", label: "Attendance sheets" },
+  { id: "college", label: "College" },
   { id: "general", label: "Signatories & dispatch" },
 ];
 
@@ -31,6 +38,7 @@ export default function Settings() {
         {tab === "shifts" && <Shifts />}
         {tab === "staff" && <Invigilators />}
         {tab === "attendance" && <AttendanceSheets />}
+        {tab === "college" && <College />}
         {tab === "general" && <General />}
       </div>
     </section>
@@ -161,10 +169,16 @@ function Subjects() {
 
 // ------------------------------------------------------------------ rooms
 
-function Rooms() {
+/** Also a step of the setup wizard, which asks through `onDraft` whether a room is being entered. */
+export function Rooms({ onDraft }) {
   const { items, errors, notice, run } = useList("/api/rooms");
   const blank = { _id: null, name: "", sheet: "", benches: [] };
   const [draft, setDraft] = useState(blank);
+  const entering = Boolean(draft.name.trim() || draft.benches.length);
+  useEffect(() => {
+    onDraft?.(entering);
+    return () => onDraft?.(false);
+  }, [entering]);
   const editor = useRef(null);
   const sheetFor = (name) => name.split("/")[0].trim();
   const valid = draft.name.trim() && draft.benches.length > 0 && draft.benches.every((b) => Number(b) > 0);
@@ -292,16 +306,32 @@ function Invigilators() {
   const { items, setItems, errors, notice, run } = useList("/api/faculty");
   const blank = { name: "", department: "" };
   const [draft, setDraft] = useState(blank);
+  const [pasted, setPasted] = useState(null); // text of the box for a list of names; null: closed
+  const people = parseStaff(pasted ?? "");
   const edit = (id, patch) => setItems(items.map((f) => (f._id === id ? { ...f, ...patch, changed: true } : f)));
   const knownDepartments = items.map((f) => f.department);
   const add = () => draft.name.trim() && run(async () => {
     await api.post("/api/faculty", { name: draft.name.trim(), department: draft.department.trim() });
     setDraft(blank);
   }, "Invigilator added.");
+  const addPasted = () => run(async () => {
+    await api.post("/api/faculty/bulk", { people });
+    setPasted(null);
+  }, "The names are in the list. Those that were already there were not added again.");
   return (
     <Card title="Invigilators"
-      subtitle="Faculty names (with the title, e.g. Mr or Dr.) offered when you assign duties, invigilators, replacements and relievers – the centre's staff list is already here. Add anyone else with the last row: the name is required, the department is optional (choose one from the list or type it). The department is filled in automatically when the invigilator is chosen on the Assign Duty page.">
+      subtitle="Faculty names (with the title, e.g. Mr or Dr.) offered when you assign duties, invigilators, replacements and relievers. Add them with the last row, or paste a whole list: the name is required, the department is optional (choose one from the list or type it). The department is filled in automatically when the invigilator is chosen on the Assign Duty page."
+      actions={pasted === null && <button onClick={() => setPasted("")}>Paste a list</button>}>
       <Feedback errors={errors} notice={notice} />
+      {pasted !== null && (
+        <>
+          <StaffPaste text={pasted} onChange={setPasted} />
+          <div className="row">
+            <button className="primary" disabled={!people.length} onClick={addPasted}>Add {people.length || "the"} name{people.length === 1 ? "" : "s"}</button>
+            <button className="link" onClick={() => setPasted(null)}>Cancel</button>
+          </div>
+        </>
+      )}
       <table className="grid">
         <thead><tr><th>Name</th><th>Department</th><th /></tr></thead>
         <tbody>
@@ -421,6 +451,44 @@ function AttendanceSheetCard({ sheet, onRemove }) {
   );
 }
 
+// ------------------------------------------------------------------ college
+
+function College() {
+  const { settings, setSettings } = useBrand();
+  const [form, setForm] = useState(settings);
+  const [notice, setNotice] = useState("");
+  const [errors, setErrors] = useState([]);
+  const set = (patch) => setForm((f) => ({ ...f, ...patch }));
+
+  async function save() {
+    setErrors([]);
+    setNotice("");
+    try {
+      const saved = await api.put("/api/settings", Object.fromEntries(COLLEGE_DETAILS.map((key) => [key, form[key] ?? ""])));
+      setSettings(saved);
+      setForm(saved);
+      setNotice("The details of the college are saved.");
+    } catch (e) {
+      setErrors(errorList(e));
+    }
+  }
+  const actions = <button className="primary" onClick={save}>Save changes</button>;
+
+  return (
+    <>
+      <Card title="College" subtitle="Shown in the portal, on the invigilators' letters and on the slips, notices and posters." actions={actions}>
+        <Feedback errors={errors} notice={notice} />
+        <CollegeFields form={form} set={set} />
+        <LogoField />
+      </Card>
+      <Card title="Examination centre and letterhead" subtitle="Printed at the top of the documents and on the papers sent with the answer books." actions={actions}>
+        {settings.sampleHeadings && <div className="alert warn">The documents are printed with the headings of the sample files. When you change a detail on this page, they are printed with the details entered here instead.</div>}
+        <CentreFields form={form} set={set} />
+      </Card>
+    </>
+  );
+}
+
 // ------------------------------------------------------------------ signatories
 
 function General() {
@@ -429,9 +497,8 @@ function General() {
   const [errors, setErrors] = useState([]);
   useEffect(() => {
     api.get("/api/settings").then((data) => setS({
-      ...data, chief: data?.chief || "", officer: data?.officer || "",
-      collectionCentre: data?.collectionCentre || "", centre: data?.centre || "",
-      centreName: data?.centreName || "", letter: data?.letter || "",
+      chief: data?.chief || "", officer: data?.officer || "",
+      collectionCentre: data?.collectionCentre || "", letter: data?.letter || "",
     })).catch((e) => setErrors(errorList(e)));
   }, []);
   if (!s) return <Errors errors={errors} />;
@@ -440,15 +507,14 @@ function General() {
     setErrors([]);
     setNotice("");
     try {
-      const saved = await api.put("/api/settings", s);
-      setS(saved);
+      await api.put("/api/settings", s);
       setNotice("Settings saved.");
     } catch (e) {
       setErrors(errorList(e));
     }
   }
 
-  const field = (key) => ({ value: s[key], onChange: (e) => setS({ ...s, [key]: e.target.value }) });
+  const field = (key) => detail(s, (patch) => setS({ ...s, ...patch }), key);
 
   return (
     <>
@@ -462,12 +528,10 @@ function General() {
         </div>
       </Card>
       <Card title="Answer-book dispatch"
-        subtitle="Printed on the Answerbook Details statement and the Abstract Slip sent with the bundles to the collection centre. Filled in once; each exam day can still change them."
+        subtitle={<>Printed on the Answerbook Details statement and the Abstract Slip sent with the bundles to the collection centre. Filled in once; each exam day can still change them. The centre's number and name are in <Link to="/settings?tab=college">College</Link>.</>}
         actions={<button className="primary" onClick={save}>Save changes</button>}>
         <div className="fields two">
-          <Field label="Examination centre number" hint="Printed as परीक्षा केन्द्र क्रमांक"><input placeholder="0312" {...field("centre")} /></Field>
           <Field label="Letter number" hint="The bundle codes are numbered from it (L-21 → L21-01, L21-02…)"><input placeholder="L-21" {...field("letter")} /></Field>
-          <Field label="Examination centre (name)" wide><input placeholder="As it is printed on the paper" {...field("centreName")} /></Field>
           <Field label="Collection centre (संकलन केंद्र)" wide><input placeholder="As it is printed on the paper" {...field("collectionCentre")} /></Field>
         </div>
       </Card>

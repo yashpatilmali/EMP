@@ -5,6 +5,9 @@ import ControlSheets from "./pages/ControlSheets.jsx";
 import History from "./pages/History.jsx";
 import Settings from "./pages/Settings.jsx";
 import Duties from "./pages/Duties.jsx";
+import Setup from "./pages/Setup.jsx";
+import { useBrand } from "./brand.jsx";
+import { Errors } from "./components/ui.jsx";
 import { DocumentsIcon, DutyIcon, HistoryIcon, MenuIcon, SettingsIcon, UploadIcon } from "./components/icons.jsx";
 
 const NAV = [
@@ -12,22 +15,35 @@ const NAV = [
   { to: "/control-sheets", label: "Control Sheets", hint: "Upload and review", Icon: UploadIcon, step: 2 },
   { to: "/generate", label: "Generate Documents", hint: "Fill details and download", Icon: DocumentsIcon, step: 3 },
   { to: "/history", label: "History", hint: "Previous exam days", Icon: HistoryIcon },
-  { to: "/settings", label: "Settings", hint: "Subjects, rooms, staff", Icon: SettingsIcon },
+  { to: "/settings", label: "Settings", hint: "College, subjects, rooms, staff", Icon: SettingsIcon },
 ];
 
 export default function App() {
+  const { settings, logo, errors, reload } = useBrand();
   const [menuOpen, setMenuOpen] = useState(false);
   const location = useLocation();
   useEffect(() => setMenuOpen(false), [location.pathname]);
+
+  const portal = settings?.setupDone ? `${settings.shortName} · Exam Centre Portal` : "Exam Centre Portal";
+  useEffect(() => { document.title = portal; }, [portal]);
+
+  if (!settings) {
+    return (
+      <main className="setup">
+        {errors.length ? <><Errors title="The portal could not be opened" errors={errors} /><button onClick={reload}>Try again</button></> : <p className="muted">Loading…</p>}
+      </main>
+    );
+  }
+  if (!settings.setupDone) return <Setup />;
 
   return (
     <div className={`app ${menuOpen ? "menu-open" : ""}`}>
       <aside className="sidebar">
         <div className="brand">
-          <span className="logo">EC</span>
+          {logo ? <img className="logo" src={logo} alt="" /> : <span className="logo">EC</span>}
           <div>
-            <strong>Exam Centre</strong>
-            <span>Document Portal</span>
+            <strong>{settings.shortName}</strong>
+            <span>Exam Centre Portal</span>
           </div>
         </div>
 
@@ -39,8 +55,8 @@ export default function App() {
         </nav>
 
         <div className="sidebar-foot">
-          <strong>SSGMCE College of Engineering</strong>
-          <span>Shegaon · Centre No. 0312</span>
+          <strong>{settings.college}</strong>
+          <span>{settings.place} · Centre No. {settings.centre}</span>
           <span>Sant Gadge Baba Amravati University</span>
         </div>
       </aside>
@@ -48,7 +64,7 @@ export default function App() {
       <div className="content">
         <header className="mobile-bar">
           <button className="icon-button" onClick={() => setMenuOpen(!menuOpen)} aria-label="Open menu"><MenuIcon /></button>
-          <strong>Exam Centre Portal</strong>
+          <strong>{portal}</strong>
         </header>
         <div className="backdrop" onClick={() => setMenuOpen(false)} />
         <main>

@@ -37,6 +37,12 @@ export const DOCUMENTS = [
   },
 ];
 
+/** The tab after the documents: printed from the browser, not downloaded, so it is not one of them. */
+export const PRINTS_TAB = {
+  kind: "prints", title: "Slips & Posters", file: "Print",
+  about: "Bench slips, a notice for the door of each room and direction posters for the corridors, made from the seating of this shift.",
+};
+
 export const groupKey = (sheetId, code) => `${sheetId}:${code}`;
 export const blankInvigilator = () => ({ name: "", inLieu: "", remarks: "" });
 

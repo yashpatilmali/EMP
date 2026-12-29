@@ -11,9 +11,12 @@
 // are replaced, so every font, box and border of the sample is kept.
 //
 // What the portal does not hold is left exactly as it is in the sample (an
-// empty line to fill in by hand).
+// empty line to fill in by hand). The letter number, its date and the collection
+// centre are written in the samples: when one is left out it becomes such a line,
+// except for the first centre, which keeps the sample's (see brand.js).
 
 import { examLabel, slipBranch } from "../../../shared/planner.js";
+import { brandProperties, orLine } from "./brand.js";
 import {
   W, all, breakPageBefore, cells, kid, kids, openTemplate, paragraphText, readXml, replaceRows, replaceText,
   rows, setCell, setParagraph, toBuffer, two, writeXml,
@@ -32,8 +35,9 @@ const WORDS = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "E
   "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen", "Twenty"];
 export const bundleWords = (n) => `${WORDS[n] ?? String(n)}  ${n === 1 ? "Bundle" : "Bundles"}`;
 
-async function load(name) {
+async function load(name, brand) {
   const zip = await openTemplate(name);
+  await brandProperties(zip, brand);
   const doc = await readXml(zip, DOC);
   const body = doc.getElementsByTagNameNS(W, "body")[0];
   const blocks = [];
@@ -47,6 +51,13 @@ async function finish({ zip, doc }) {
   writeXml(zip, DOC, doc);
   return toBuffer(zip);
 }
+
+/** The letter the bundles are sent under and where they go, as both papers print them. */
+const dispatch = (ctx) => ({
+  letter: orLine(ctx.letter, ctx.brand),
+  letterDate: orLine(dateDot(ctx.letterDate), ctx.brand),
+  collectionCentre: orLine(ctx.collectionCentre, ctx.brand, 30),
+});
 
 /**
  * Every paragraph of the node, in document order: the node itself when it is a
@@ -158,12 +169,13 @@ const HEADING_SESSION_RE = /(?:हिवाळी|उन्हाळी)(\s*प�
  *       fields (letter, letterDate, collectionCentre, centre, centreName).
  */
 export async function buildAnswerbookDetails(ctx) {
-  const t = await load("answerbook_details.docx");
+  const t = await load("answerbook_details.docx", ctx.brand);
 
   // Letter number and its date, above the address. The "idnaaMk--------/------/2026"
   // line at the foot is left to be signed by hand: only a real date is replaced.
-  if (ctx.letter) replaceEverywhere(t.body, LETTER_RE, `$1${ctx.letter}`);
-  if (ctx.letterDate) replaceEverywhere(t.body, LETTER_DATE_RE, `$1${dateDot(ctx.letterDate)}`);
+  const { letter, letterDate, collectionCentre } = dispatch(ctx);
+  if (letter) replaceEverywhere(t.body, LETTER_RE, `$1${letter}`);
+  if (letterDate) replaceEverywhere(t.body, LETTER_DATE_RE, `$1${letterDate}`);
 
   const tbl = kids(t.body, "tbl")[0];
   const rs = rows(tbl);
@@ -199,8 +211,8 @@ export async function buildAnswerbookDetails(ctx) {
     const sessionLabel = String(ctx.session).toUpperCase() === "WINTER" ? "हिवाळी" : "उन्हाळी";
     replaceEverywhere(t.body, HEADING_SESSION_RE, `${sessionLabel}$1${ctx.year}`);
   }
-  if (ctx.collectionCentre) {
-    replaceFirst(t.body, COLLECTION_RE, `$1${ctx.collectionCentre}`);
+  if (collectionCentre) {
+    replaceFirst(t.body, COLLECTION_RE, `$1${collectionCentre}`);
   }
   if (ctx.centre) replaceEverywhere(t.body, CENTRE_NO_RE, `$1${ctx.centre}`);
   if (ctx.centreName) replaceEverywhere(t.body, CENTRE_NAME_RE, `$1${ctx.centreName}`);
@@ -223,7 +235,7 @@ const SLIP_DATE_RE = /(?<!परीक्षेचा )(दिनांक\s*:\s
  * every block of the body and starting the first one on a new page.
  */
 export async function buildAbstractSlips(ctx) {
-  const t = await load("abstract_slip.docx");
+  const t = await load("abstract_slip.docx", ctx.brand);
   const proto = t.blocks;
   for (const n of proto) t.body.removeChild(n);
 
@@ -304,11 +316,12 @@ function allElements(node) {
 /** One slip's fields, in whichever block of the page they appear. */
 function fillSlip(node, ctx, g) {
   // Letter number and date.
-  if (ctx.letter) replaceEverywhere(node, SLIP_LETTER_RE, `$1${ctx.letter}`);
-  if (ctx.letterDate) replaceEverywhere(node, SLIP_DATE_RE, `$1${dateDot(ctx.letterDate)}`);
+  const { letter, letterDate, collectionCentre } = dispatch(ctx);
+  if (letter) replaceEverywhere(node, SLIP_LETTER_RE, `$1${letter}`);
+  if (letterDate) replaceEverywhere(node, SLIP_DATE_RE, `$1${letterDate}`);
 
   // Collection centre (संकलन केन्द्र), typed in the sample in the Kiran font.
-  if (ctx.collectionCentre) replaceEverywhere(node, /(संकलन केन्द्र\s*:\s*).*/, `$1${ctx.collectionCentre}`);
+  if (collectionCentre) replaceEverywhere(node, /(संकलन केन्द्र\s*:\s*).*/, `$1${collectionCentre}`);
 
   // Examination, paper code, branch, subject and the exam date. The ruled lines
   // are kept around the value, so an empty field still prints its line.

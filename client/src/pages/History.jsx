@@ -107,6 +107,7 @@ export default function History() {
                       <td className="muted">{new Date(d.updatedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}</td>
                       <td className="actions">
                         <Link className="button" to={`/generate/${d._id}`}>Open</Link>
+                        <Link className="button" to={`/generate/${d._id}?doc=prints`}>Slips &amp; posters</Link>
                         <button className="link danger" onClick={() => remove(d)}>Delete</button>
                       </td>
                     </tr>

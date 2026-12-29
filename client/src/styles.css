@@ -177,7 +177,7 @@ button.link:hover { text-decoration: underline; background: none; }
 .stepper li:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
 .stepper li + li { border-left: none; }
 .stepper .bubble {
-  display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
+  display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; flex: none;
   background: #eef0f4; color: var(--muted); font-size: 12px; font-weight: 700;
 }
 .stepper li.active { color: var(--primary); background: var(--primary-soft); }
@@ -239,12 +239,13 @@ button.link:hover { text-decoration: underline; background: none; }
 .grid tr.day-row .day-line { margin: 0; }
 
 .documents { padding-top: 18px; }
-.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); overflow-x: auto; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--border); overflow-x: auto; }
 .tab {
   border: none; border-bottom: 3px solid transparent; border-radius: 0; background: none;
-  padding: 10px 14px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 150px;
-  color: var(--muted); font-weight: 600;
+  padding: 10px 14px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 150px; max-width: 190px; flex: none;
+  color: var(--muted); font-weight: 600; text-align: left;
 }
+.tab:not(:has(.badge)) { min-width: 0; }
 .tab:hover { background: var(--surface-2); color: var(--text); }
 .tab.active { color: var(--primary); border-bottom-color: var(--primary); background: none; }
 .tab-panel { padding-top: 18px; }
@@ -362,6 +363,7 @@ input.xs.left { text-align: left; }
   .grid { display: block; overflow-x: auto; }
   .stepper { flex-direction: column; }
   .stepper li, .stepper li + li { border: 1px solid var(--border); border-radius: 0; }
+  .tabs { flex-wrap: nowrap; }
   .tab { min-width: 130px; }
   .search { min-width: 0; flex: 1; }
 }
@@ -431,3 +433,109 @@ input.xs.left { text-align: left; }
 .drag-handle:active { cursor: grabbing; }
 .pick.dragging { opacity: .45; }
 .pick.drop-target { outline: 2px dashed var(--primary); outline-offset: 2px; }
+
+/* setup wizard and the college's details */
+.setup { max-width: 1040px; margin: 0 auto; }
+textarea {
+  font: inherit; width: 100%; padding: 9px 11px; border: 1px solid var(--border-strong); border-radius: 7px;
+  background: #fff; color: var(--text); resize: vertical;
+}
+textarea::placeholder { color: #a0a8b6; }
+textarea:focus { outline: 3px solid var(--primary-soft); border-color: var(--primary); }
+img.logo { object-fit: contain; padding: 3px; }
+.logo-field { margin-top: 18px; }
+.logo-field .row { gap: 16px; }
+.logo-field .row .row { gap: 8px; margin: 0; }
+.logo-box {
+  display: grid; place-items: center; width: 96px; height: 96px; flex: none; padding: 6px;
+  border: 1px dashed var(--border-strong); border-radius: 8px; background: var(--surface-2);
+}
+.logo-box img { max-width: 100%; max-height: 82px; object-fit: contain; }
+.logo-small { max-width: 160px; height: 44px; object-fit: contain; object-position: left; display: block; }
+.heading-preview { margin: 18px 0 0; padding: 14px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); text-align: center; }
+.heading-preview figcaption { margin-bottom: 8px; text-align: left; }
+.heading-preview p { font-family: "Times New Roman", "Liberation Serif", serif; font-size: 15px; overflow-wrap: anywhere; }
+.staff-paste { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; margin-bottom: 8px; }
+.staff-read { max-height: 240px; overflow-y: auto; margin-top: 5px; border: 1px solid var(--border); border-radius: 7px; }
+.staff-read .grid { margin: 0; }
+
+/* bench slips, door notices and corridor posters: the choice on the page */
+.print-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+.print-card { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 14px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-2); }
+.print-card h4 { margin: 0; }
+.print-card h4 .badge { margin-left: 6px; }
+.print-card .primary { margin-top: auto; }
+.arrow { width: 1em; height: 1em; fill: currentColor; flex: none; }
+.arrow-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; font-weight: 600; font-size: 13px; }
+.arrow-row [role="group"] { display: inline-flex; }
+.arrow-row button { padding: 5px 9px; min-height: 0; border-radius: 0; color: var(--muted); }
+.arrow-row button + button { border-left: none; }
+.arrow-row button:first-child { border-radius: 7px 0 0 7px; }
+.arrow-row button:last-child { border-radius: 0 7px 7px 0; }
+.arrow-row button[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: #fff; }
+
+/* ---------------------------------------------------------------- printed pages (see PrintSheets) */
+
+.print-root { display: none; }
+
+@media print {
+  body:has(> .print-root) { background: none; }
+  body:has(> .print-root) > #root { display: none; }
+  .print-root { display: block; color: #000; line-height: 1.25; }
+  .print-page + .print-page { break-before: page; } /* the paper has no margin, so each kind of page has its own */
+  .print-page img { object-fit: contain; }
+  .roll-part { white-space: nowrap; }
+
+  /* bench slips: 3 across, 8 down, with cutting lines */
+  .slip-sheet { display: grid; grid-template-columns: repeat(3, 64.6mm); grid-auto-rows: 35mm; padding: 8mm 8mm 0; }
+  .slip {
+    display: flex; flex-direction: column; justify-content: space-between; overflow: hidden;
+    margin: 0 -0.2mm -0.2mm 0; padding: 2mm 3mm; border: 0.2mm dashed #777; font-size: 7.5pt; line-height: 1.15;
+  }
+  .slip header { display: flex; align-items: center; gap: 1.5mm; min-width: 0; }
+  .slip header img { height: 5mm; max-width: 12mm; }
+  .slip header span { flex: none; }
+  .slip header strong { flex: 1; min-width: 0; text-align: right; overflow-wrap: anywhere; }
+  .slip-numbers { display: flex; align-items: flex-end; justify-content: space-between; gap: 2mm; }
+  .slip-numbers small { display: block; font-size: 6.5pt; }
+  .slip-numbers strong { line-height: 1; white-space: nowrap; }
+  .slip-seat { text-align: right; }
+  .slip-seat strong { font-size: 25pt; }
+  .slip p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+  .slip footer { display: flex; justify-content: space-between; gap: 1.5mm; font-size: 6.8pt; letter-spacing: -0.01em; white-space: nowrap; }
+
+  .print-head { display: flex; align-items: center; gap: 5mm; padding-bottom: 4mm; border-bottom: 0.6mm solid #000; }
+  .print-head img { height: 20mm; max-width: 36mm; }
+  .print-head div { flex: 1; min-width: 0; }
+  .print-head div strong { display: block; font-size: 17pt; line-height: 1.15; }
+  .print-head div span { font-size: 11.5pt; }
+  .print-head p { font-size: 12pt; font-weight: 700; text-align: right; white-space: nowrap; }
+
+  /* noticeSizes() in Prints.jsx fits a notice on its page with these measures */
+  .notice { padding: 12mm; box-decoration-break: clone; } /* a notice on two sheets has the margin on both */
+  .notice h1 { margin: 12mm 0; text-align: center; line-height: 1.05; overflow-wrap: anywhere; }
+  .notice dl { display: flex; margin: 0 0 9mm; border: 0.4mm solid #000; text-align: center; }
+  .notice dl div { flex: 1 1 auto; padding: 3mm 4mm; }
+  .notice dl div + div { border-left: 0.4mm solid #000; }
+  .notice dt { font-size: 10pt; }
+  .notice dd { margin: 0; font-size: 17pt; font-weight: 700; white-space: nowrap; }
+  .notice table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+  .notice th, .notice td { padding: 0.6em 0.7em; border: 0.3mm solid #000; text-align: left; vertical-align: middle; overflow-wrap: anywhere; }
+  .notice tr { break-inside: avoid; }
+  .notice .exam { font-weight: 700; white-space: nowrap; }
+  .notice .rolls { font-size: 1.09em; font-weight: 700; }
+  .notice .count { font-size: 1.13em; font-weight: 700; text-align: center; }
+  .notice .total td { font-weight: 700; }
+  .notice.crowded h1 { margin: 5mm 0; }
+  .notice.crowded dl { margin-bottom: 5mm; }
+  .notice.crowded dl div { padding: 1.5mm 4mm; }
+
+  .poster { padding: 10mm 10mm 0; }
+  .poster h1 { margin: 5mm 0 4mm; text-align: center; line-height: 1.05; }
+  /* roomHeight() in Prints.jsx divides the rooms among the posters with these measures */
+  .poster-room { display: flex; align-items: center; gap: 7mm; padding: 3mm 2mm; border-top: 0.5mm solid #000; break-inside: avoid; }
+  .poster-room .arrow { width: 22mm; height: 22mm; }
+  .poster-room > strong { flex: 0 0 120mm; line-height: 1.05; overflow-wrap: anywhere; }
+  .poster-room ul { flex: 1; min-width: 0; margin: 0; padding: 0; list-style: none; line-height: 1.22; }
+  .poster-room li + li { margin-top: 1.5mm; }
+}

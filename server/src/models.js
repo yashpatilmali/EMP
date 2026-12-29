@@ -9,6 +9,17 @@ const settingSchema = new Schema({
   key: { type: String, unique: true },
   chief: { type: String},
   officer: { type: String},
+  // The college, entered once in the setup wizard and changed in Settings → College.
+  college: { type: String, default: "" }, // e.g. "SSGM College of Engineering"
+  shortName: { type: String, default: "" }, // e.g. "SSGMCE"
+  place: { type: String, default: "" }, // e.g. "Shegaon"
+  headUniversity: { type: String, default: "" }, // first line of the documents' heading
+  headCollege: { type: String, default: "" }, // second line, without "CENTRE (0312)", which is added to it
+  controlRoom: { type: String, default: "" }, // exam control room printed on the duty letters, e.g. "D 114"
+  logoAt: Date, // when the logo was uploaded (see Asset); no date, no logo
+  setupDone: { type: Boolean, default: false }, // the setup wizard is shown until it is finished
+  // The centre whose papers the templates are: they are left as they are. Off once its details are changed.
+  sampleHeadings: { type: Boolean, default: false },
   // Printed on the answer-book dispatch papers; filled in once.
   collectionCentre: { type: String, default: "" }, // संकलन केंद्र, as it is printed
   centre: { type: String, default: "" }, // examination centre number, e.g. "0312"
@@ -35,7 +46,7 @@ const subjectSchema = new Schema(
     name: { type: String, default: "" },
     abbr: { type: String, default: "" },
     paperCode: { type: String, default: "" },
-    branch: { type: String, default: "" ,enum: ["CSE", "IT", "EXTC", "ELPO","MBA", "MECH","ASH"]}, // for the branch-wise subjects in the control sheets
+    branch: { type: String, default: "" ,enum: ["", "CSE", "IT", "EXTC", "ELPO","MBA", "MECH","ASH"]}, // for the branch-wise subjects in the control sheets; "" = not chosen yet
   },
   { timestamps: true },
 );
@@ -81,6 +92,16 @@ const studentSchema = new Schema(
   {
     roll: { type: String, required: true, unique: true },
     name: { type: String, required: true },
+  },
+  { timestamps: true },
+);
+
+/** A file kept in the database, so that its backup holds everything: the college's logo. */
+const assetSchema = new Schema(
+  {
+    key: { type: String, required: true, unique: true },
+    type: { type: String, required: true }, // "image/png" or "image/jpeg"
+    data: { type: Buffer, required: true },
   },
   { timestamps: true },
 );
@@ -175,6 +196,7 @@ const examDaySchema = new Schema(
 examDaySchema.index({ date: 1, shift: 1 }, { unique: true });
 
 export const Setting = model("Setting", settingSchema);
+export const Asset = model("Asset", assetSchema);
 export const Subject = model("Subject", subjectSchema);
 export const Shift = model("Shift", shiftSchema);
 export const Room = model("Room", roomSchema);
@@ -202,8 +224,27 @@ const DEFAULT_SUBJECTS = [
 /** Shift I as in the 02-05-2026 sample; Shift II is a starting point to edit in Settings. */
 const DEFAULT_SHIFTS = [["I", "09:00", "12:00"], ["II", "14:00", "17:00"]];
 
+/** The centre the portal was first made for, whose papers the templates are. */
+const FIRST_CENTRE = {
+  college: "SSGM College of Engineering", shortName: "SSGMCE", place: "Shegaon", centre: "0312",
+  headUniversity: "SGB AMRAVATI UNIVERSITY, AMRAVATI", headCollege: "SSGM COLLEGE OF ENGINEERING, SHEGAON", controlRoom: "D 114",
+};
+
 export async function seed() {
-  await Setting.updateOne({ key: "main" }, { $setOnInsert: { key: "main" } }, { upsert: true });
+  // A new database is a new college: it enters its own details in the setup wizard, and the steps
+  // below that belong to the first centre's database are marked as done.
+  await Setting.updateOne(
+    { key: "main" },
+    { $setOnInsert: { key: "main", setupDone: false, columnsFromFarSide: true, defaultFacultyAdded: true } },
+    { upsert: true, strict: false },
+  );
+  // A database from before the setup wizard is the first centre's: its details are known, so it does not see
+  // the wizard, and its papers stay as they are.
+  const first = await Setting.collection.findOne({ key: "main", setupDone: { $exists: false } });
+  if (first) {
+    const missing = Object.entries(FIRST_CENTRE).filter(([key]) => !first[key]);
+    await Setting.collection.updateOne({ _id: first._id }, { $set: { ...Object.fromEntries(missing), setupDone: true, sampleHeadings: true } });
+  }
   if (!(await Shift.estimatedDocumentCount())) {
     // Shifts used to be a list inside the settings document.
     const old = (await Setting.collection.findOne({ key: "main" }))?.shifts?.filter((x) => x.shift && x.start && x.end) || [];

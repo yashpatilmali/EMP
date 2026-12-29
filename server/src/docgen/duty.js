@@ -2,6 +2,7 @@
 // letters, one page per invigilator, and the date-wise duty sign sheet, filled
 // into copies of the sample files.
 
+import { brandLetter, brandProperties } from "./brand.js";
 import {
   W, all, breakPageBefore, cellWidth, cells, dateSlash, kid, kids, openTemplate, paragraphText, readXml, regrid,
   replaceRows, replaceText, rows, setCell, setCellWidth, setParagraph, toBuffer, two, writeXml,
@@ -29,8 +30,9 @@ function salutation(name) {
   return "Sir/Madam";
 }
 
-async function load(name) {
+async function load(name, brand) {
   const zip = await openTemplate(name);
+  await brandProperties(zip, brand);
   const doc = await readXml(zip, DOC);
   const body = doc.getElementsByTagNameNS(W, "body")[0];
   const blocks = [];
@@ -131,11 +133,12 @@ function fillShiftTable(tbl, shifts, duties) {
 }
 
 /**
- * ctx = { session, year, officer, shifts: [{name, start, end}],
+ * ctx = { session, year, officer, brand, shifts: [{name, start, end}],
  *         people: [{name, department, duties: [{date, shift}]}] }
  */
 export async function buildDutyLetters(ctx) {
-  const t = await load("duty_letter.docx");
+  const t = await load("duty_letter.docx", ctx.brand);
+  brandLetter(paragraphs(t.blocks), ctx.brand);
   return perPerson(t, t.blocks, ctx.people, (nodes, person) => {
     const to = paragraphs(nodes).findIndex((p) => paragraphText(p).trim() === "To,");
     setParagraph(paragraphs(nodes)[to + 1], `         ${person.name}`);
@@ -189,7 +192,8 @@ function slots(ctx) {
  * to the next page when a page is full, with the heading row repeated.
  */
 export async function buildDutySignSheets(ctx) {
-  const t = await load("duty_sign.docx");
+  const t = await load("duty_sign.docx", ctx.brand);
+  brandLetter(paragraphs(t.blocks), ctx.brand);
   replaceText(findP(t.blocks, (x) => SESSION_RE.test(x)), SESSION_RE, `${ctx.session} ${ctx.year}`);
   const sign = paragraphs(t.blocks).findIndex((p) => paragraphText(p).trim().startsWith("Officer In Charge"));
   replaceText(paragraphs(t.blocks)[sign - 1], /.+/, ctx.officer); // keeps the sample's leading tab

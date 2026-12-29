@@ -1,18 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { checkDocuments, examLabel, roomLayout } from "@shared/planner.js";
+import { buildContext, checkDocuments, examLabel, roomLayout } from "@shared/planner.js";
 import { api, downloadFile, errorList } from "../api.js";
 import { Card, DateInput, Errors, Field, GROUP_COLORS, Status, Tabs } from "../components/ui.jsx";
+import { PrintSheets, PrintsSection } from "../components/Prints.jsx";
 import { SearchSelect } from "../components/SearchSelect.jsx";
 import {
   AbsenteesSection, BundlesSection, InvigilatorsSection, RoomsSection, SeatingSection, SignatoriesSection,
 } from "../components/Sections.jsx";
 import {
-  DOCUMENTS, SEM_ORDER, blankInvigilator, byDay, clock, dayLabel, dayOf, distribute, dmy, emptyForm, fromDay, groupKey,
+  DOCUMENTS, PRINTS_TAB, SEM_ORDER, blankInvigilator, byDay, clock, dayLabel, dayOf, distribute, dmy, emptyForm, fromDay, groupKey,
   moveItem, pickedCount, sheetOrder, toBody, uid, withColumns, withLayout,
 } from "../lib/form.js";
 
 const DRAFT_KEY = "examPortal.draft";
+const TABS = [...DOCUMENTS, PRINTS_TAB];
 
 function readDraft() {
   try {
@@ -21,7 +23,7 @@ function readDraft() {
     return null;
   }
 }
-function writeDraft(form) {
+export function writeDraft(form) {
   try {
     if (form) localStorage.setItem(DRAFT_KEY, JSON.stringify(form));
     else localStorage.removeItem(DRAFT_KEY);
@@ -38,7 +40,7 @@ export default function Generate() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const tab = DOCUMENTS.some((d) => d.kind === params.get("doc")) ? params.get("doc") : "formc";
+  const tab = TABS.some((d) => d.kind === params.get("doc")) ? params.get("doc") : "formc";
 
   const [masters, setMasters] = useState(null);
   const [form, setForm] = useState(null);
@@ -49,6 +51,8 @@ export default function Generate() {
   const [notice, setNotice] = useState("");
   const [grab, setGrab] = useState(null); // control-sheet card held by its drag handle
   const [drag, setDrag] = useState(null); // { from, over }: card positions while dragging
+  const [arrows, setArrows] = useState({}); // corridor posters: room name -> "left", "up" or "right" (the default)
+  const [printing, setPrinting] = useState(null); // { kind, ctx, at }: pages handed to the print dialog
   const loadedId = useRef(undefined);
 
   // ---- masters
@@ -101,6 +105,7 @@ export default function Generate() {
 
   const body = useMemo(() => form && toBody(withShiftTimes(form, masters?.shifts)), [form, masters]);
   const issues = useMemo(() => (body ? checkDocuments(body) : {}), [body]);
+  const prints = useMemo(() => (body && !issues.prints?.length ? buildContext(body, "prints") : null), [body, issues]);
   const dirty = Boolean(id && savedSnapshot && body && JSON.stringify(body) !== savedSnapshot);
 
   if (!masters || !form) {
@@ -284,6 +289,23 @@ export default function Generate() {
     }
   }
 
+  /** Slips, notices and posters: the exam day is saved, as for a download, and the print dialog opens. */
+  async function print(kind) {
+    setBusy(kind);
+    setErrors([]);
+    setNotice("");
+    try {
+      const res = await api.put("/api/exam-days", body);
+      setPrinting({ kind, ctx: prints, at: Date.now() });
+      setNotice("This exam day is saved in History.");
+      afterSave(res.id);
+    } catch (e) {
+      setErrors(errorList(e));
+    } finally {
+      setBusy("");
+    }
+  }
+
   function startNew() {
     if (!window.confirm("Start a new exam day? Unsaved changes on this page will be lost.")) return;
     writeDraft(null);
@@ -306,11 +328,11 @@ export default function Generate() {
   for (const g of form.groups) for (const roll of g.rolls) papersOf.set(roll, [...(papersOf.get(roll) || []), g.code]);
   const clashes = [...papersOf].filter(([, codes]) => codes.length > 1).map(([roll, codes]) => `${roll} (${codes.join(", ")})`);
 
-  const doc = DOCUMENTS.find((d) => d.kind === tab);
+  const doc = TABS.find((d) => d.kind === tab);
   const docIssues = issues[tab] || [];
   const allReady = DOCUMENTS.every((d) => !(issues[d.kind] || []).length);
   const savedShift = masters.shifts.some((x) => x.name === form.shift);
-  const needsRooms = ["formc", "sp", "cp", "duty"].includes(tab);
+  const needsRooms = ["formc", "sp", "cp", "duty", "prints"].includes(tab);
 
   return (
     <section className="page">
@@ -640,7 +662,7 @@ export default function Generate() {
             setErrors([]);
             setParams({ doc: kind }, { replace: true });
           }}
-          tabs={DOCUMENTS.map((d) => ({
+          tabs={TABS.map((d) => ({
             id: d.kind,
             label: d.title,
             badge: <Status issues={issues[d.kind] || []} />,
@@ -666,7 +688,7 @@ export default function Generate() {
               showSheet={tab === "formc"}
             />
           )}
-          {tab === "sp" && (
+          {["sp", "prints"].includes(tab) && (
             <SeatingSection form={form} act={act} color={color} />
           )}
           {tab === "duty" && (
@@ -690,46 +712,71 @@ export default function Generate() {
           {["cp", "daily", "duty"].includes(tab) && (
             <SignatoriesSection form={form} set={set} />
           )}
+          {tab === "prints" && (
+            <PrintsSection
+              ctx={prints}
+              busy={busy}
+              arrows={arrows}
+              onArrow={(room, to) => setArrows({ ...arrows, [room]: to })}
+              onPrint={print}
+            />
+          )}
 
           <div className="doc-footer">
             {docIssues.length > 0 ? (
               <Errors
-                title={`Before downloading the ${doc.title}, please complete:`}
+                title={
+                  tab === "prints"
+                    ? "Before printing, please complete:"
+                    : `Before downloading the ${doc.title}, please complete:`
+                }
                 errors={docIssues}
               />
             ) : (
               <div className="alert ok">
-                All details for the {doc.title} are complete – it is ready to
-                download.
+                {tab === "prints"
+                  ? "The seating is complete – the slips, notices and posters are ready to print."
+                  : `All details for the ${doc.title} are complete – it is ready to download.`}
               </div>
             )}
             <Errors errors={errors} />
             {notice && <div className="alert ok">{notice}</div>}
-            <div className="action-bar">
-              <button
-                className="primary big"
-                disabled={Boolean(busy) || docIssues.length > 0}
-                onClick={() => download(tab)}
-              >
-                {busy === tab ? "Preparing…" : `Download ${doc.title}`}
-              </button>
-              <button
-                disabled={Boolean(busy) || !allReady}
-                onClick={() => download("all")}
-                title={
-                  allReady
-                    ? ""
-                    : `Complete all ${DOCUMENTS.length} documents to download them together`
-                }
-              >
-                {busy === "all"
-                  ? "Preparing…"
-                  : `Download all ${DOCUMENTS.length} documents (ZIP)`}
-              </button>
-            </div>
+            {tab !== "prints" && (
+              <div className="action-bar">
+                <button
+                  className="primary big"
+                  disabled={Boolean(busy) || docIssues.length > 0}
+                  onClick={() => download(tab)}
+                >
+                  {busy === tab ? "Preparing…" : `Download ${doc.title}`}
+                </button>
+                <button
+                  disabled={Boolean(busy) || !allReady}
+                  onClick={() => download("all")}
+                  title={
+                    allReady
+                      ? ""
+                      : `Complete all ${DOCUMENTS.length} documents to download them together`
+                  }
+                >
+                  {busy === "all"
+                    ? "Preparing…"
+                    : `Download all ${DOCUMENTS.length} documents (ZIP)`}
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </Card>
+      {printing && (
+        <PrintSheets
+          key={printing.at}
+          kind={printing.kind}
+          ctx={printing.ctx}
+          arrows={arrows}
+          onDone={() => setPrinting(null)}
+        />
+      )}
     </section>
   );
 }
